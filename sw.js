@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timer-cache-v4';
+const CACHE_NAME = 'timer-cache-v5';
 
 const CORE_ASSETS = [
   './',

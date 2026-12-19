@@ -307,7 +307,7 @@
     state.endTime = Date.now() + state.remainingMs;
     state.lastReminderIndex = currentReminderIndex();
     clearReminderVisual();
-    schedulePushAlert(state.remainingMs);
+    schedulePushAlerts();
 
     window.clearInterval(state.timerId);
     window.clearTimeout(state.finishTimerId);
@@ -486,19 +486,39 @@
       });
   }
 
-  function schedulePushAlert(ms) {
-    if (ms <= 0) return;
+  function schedulePushAlerts() {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    var alerts = [];
+    var now = Date.now();
+    if (els.remindToggle.checked) {
+      var intervalMin = readIntervalMinutes();
+      var intervalMs = intervalMin * 60000;
+      var elapsed = state.totalMs - state.remainingMs;
+      var k = state.lastReminderIndex + 1;
+      while (k * intervalMs < state.totalMs) {
+        var dueIn = k * intervalMs - elapsed;
+        if (dueIn > 0) {
+          alerts.push({
+            at: now + dueIn,
+            title: 'Напоминание',
+            body: 'Прошло ' + (k * intervalMin) + ' мин. Осталось ' + formatTime(Math.max(0, state.totalMs - k * intervalMs)) + '.'
+          });
+        }
+        k++;
+      }
+    }
+    alerts.push({
+      at: now + state.remainingMs,
+      title: 'Таймер завершён',
+      body: 'Общее время истекло.'
+    });
+    if (!alerts.length) return;
     initPush().then(function (ok) {
       if (!ok) return;
       fetch(PUSH_API + 'schedule', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          at: Date.now() + ms,
-          title: 'Таймер завершён',
-          body: 'Общее время истекло.'
-        })
+        body: JSON.stringify({ alerts: alerts })
       }).catch(function (err) {
         if (window.console) console.warn('Push schedule failed:', err);
       });
