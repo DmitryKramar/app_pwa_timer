@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timer-cache-v5';
+const CACHE_NAME = 'timer-cache-v6';
 
 const CORE_ASSETS = [
   './',
@@ -41,14 +41,24 @@ self.addEventListener('push', (event) => {
   }
   const title = data.title || 'Таймер';
   const body = data.body || 'Время вышло.';
+  const options = {
+    body: body,
+    icon: './icons/icon-192.png',
+    badge: './icons/icon-192.png',
+    tag: 'timer-alert',
+    renotify: true,
+    vibrate: data.vibrate || [400, 160, 400, 160, 600],
+    silent: false
+  };
+  if (data.sound) options.sound = data.sound;
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body: body,
-      icon: './icons/icon-192.png',
-      badge: './icons/icon-192.png',
-      tag: 'timer-alert',
-      renotify: true,
-      vibrate: [400, 160, 400, 160, 600]
+    self.registration.showNotification(title, options).then(() =>
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    ).then((clients) => {
+      /* если страница открыта — будим её, чтобы она сыграла звук/вибрацию */
+      for (const client of clients) {
+        client.postMessage({ type: 'timer-push', title: title, body: body });
+      }
     })
   );
 });

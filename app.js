@@ -798,6 +798,15 @@
         if (window.console) console.warn('SW registration failed:', err);
       });
     });
+
+    /* Push пришёл в service worker: будим страницу, чтобы сыграть звук/вибрацию */
+    navigator.serviceWorker.addEventListener('message', function (event) {
+      var data = event.data;
+      if (!data || data.type !== 'timer-push') return;
+      beep(3, 880, 0.26);
+      vibrate([220, 120, 220, 120, 220]);
+      flashVisual();
+    });
   }
 
   /* ------------------------------------------------------------------ */
