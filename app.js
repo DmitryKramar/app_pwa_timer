@@ -266,6 +266,7 @@
     state.running = false;
     window.clearInterval(state.timerId);
     window.clearTimeout(state.finishTimerId);
+    cancelPushAlert();
     state.remainingMs = 0;
     renderTime();
     updateRing();
@@ -306,6 +307,7 @@
     state.endTime = Date.now() + state.remainingMs;
     state.lastReminderIndex = currentReminderIndex();
     clearReminderVisual();
+    schedulePushAlert(state.remainingMs);
 
     window.clearInterval(state.timerId);
     window.clearTimeout(state.finishTimerId);
@@ -323,6 +325,7 @@
     state.running = false;
     window.clearInterval(state.timerId);
     window.clearTimeout(state.finishTimerId);
+    cancelPushAlert();
     els.status.textContent = 'Пауза';
     updateControls();
     renderTime();
@@ -334,6 +337,7 @@
     state.running = false;
     window.clearInterval(state.timerId);
     window.clearTimeout(state.finishTimerId);
+    cancelPushAlert();
     state.totalMs = readInputsMs();
     state.remainingMs = state.totalMs;
     state.lastReminderIndex = 0;
@@ -399,6 +403,98 @@
     if (!('Notification' in window)) return;
     Notification.requestPermission().then(function () {
       updateNotifyUI();
+      if (Notification.permission === 'granted') {
+        initPush();
+      }
+    });
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Web Push: серверные алерты, когда вкладка в фоне/экран погас       */
+  /* ------------------------------------------------------------------ */
+
+  var PUSH_API = '/timer-push/';
+  var pushReady = false;
+  var pushInitPromise = null;
+
+  function urlBase64ToUint8Array(base64String) {
+    var padding = '='.repeat((4 - base64String.length % 4) % 4);
+    var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    var rawData = window.atob(base64);
+    var outputArray = new Uint8Array(rawData.length);
+    for (var i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  function initPush() {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return Promise.resolve(false);
+    }
+    if (pushReady) return Promise.resolve(true);
+    if (pushInitPromise) return pushInitPromise;
+    pushInitPromise = navigator.serviceWorker.ready
+      .then(function () {
+        return fetch(PUSH_API + 'vapid-public-key').then(function (r) {
+          return r.json();
+        }).then(function (data) {
+          return data.publicKey;
+        });
+      })
+      .then(function (vapidKey) {
+        return navigator.serviceWorker.ready.then(function (reg) {
+          return reg.pushManager.getSubscription().then(function (existing) {
+            if (existing) return existing;
+            return reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: urlBase64ToUint8Array(vapidKey)
+            });
+          });
+        });
+      })
+      .then(function (subscription) {
+        return fetch(PUSH_API + 'subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(subscription)
+        });
+      })
+      .then(function (r) {
+        if (!r.ok) throw new Error('subscribe failed');
+        pushReady = true;
+        return true;
+      })
+      .catch(function (err) {
+        if (window.console) console.warn('Push init failed:', err);
+        return false;
+      });
+  }
+
+  function schedulePushAlert(ms) {
+    if (ms <= 0) return;
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    initPush().then(function (ok) {
+      if (!ok) return;
+      fetch(PUSH_API + 'schedule', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          at: Date.now() + ms,
+          title: 'Таймер завершён',
+          body: 'Общее время истекло.'
+        })
+      }).catch(function (err) {
+        if (window.console) console.warn('Push schedule failed:', err);
+      });
+    });
+  }
+
+  function cancelPushAlert() {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    initPush().then(function (ok) {
+      if (!ok) return;
+      fetch(PUSH_API + 'cancel', { method: 'POST' }).catch(function () {});
     });
   }
 
@@ -659,7 +755,11 @@
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js').catch(function (err) {
+      navigator.serviceWorker.register('sw.js').then(function () {
+        if ('Notification' in window && Notification.permission === 'granted') {
+          initPush();
+        }
+      }).catch(function (err) {
         if (window.console) console.warn('SW registration failed:', err);
       });
     });

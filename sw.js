@@ -1,4 +1,4 @@
-const CACHE_NAME = 'timer-cache-v2';
+const CACHE_NAME = 'timer-cache-v3';
 
 const CORE_ASSETS = [
   './',
@@ -31,6 +31,43 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+/* Web Push: показываем уведомление, даже если вкладка закрыта или экран погас */
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (err) {
+    /* ignore malformed payload */
+  }
+  const title = data.title || 'Таймер';
+  const body = data.body || 'Время вышло.';
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: body,
+      icon: './icons/icon-192.png',
+      badge: './icons/icon-192.png',
+      tag: 'timer-alert',
+      renotify: true,
+      vibrate: [400, 160, 400, 160, 600]
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+      for (const client of windowClients) {
+        if ('focus' in client) {
+          client.focus();
+          return;
+        }
+      }
+      return clients.openWindow('./');
+    })
+  );
+});
+
 self.addEventListener('fetch', (event) => {
   const request = event.request;
 
@@ -38,6 +75,9 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+
+  /* Push API запросы к бэкенду не кэшируем и не перехватываем */
+  if (url.pathname.startsWith('/timer-push/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(
