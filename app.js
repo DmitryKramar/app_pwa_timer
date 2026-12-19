@@ -380,14 +380,22 @@
     if (!supported) {
       els.notifyBtn.disabled = true;
       els.notifyBtn.classList.remove('is-on');
+      els.notifyBtn.textContent = 'Уведомления недоступны';
       els.notifyHint.textContent = 'Системные уведомления не поддерживаются этим браузером.';
       return;
     }
     if (Notification.permission === 'granted') {
-      els.notifyBtn.disabled = true;
-      els.notifyBtn.classList.add('is-on');
-      els.notifyBtn.textContent = 'Уведомления включены';
-      els.notifyHint.textContent = 'Системные уведомления включены.';
+      if (pushReady) {
+        els.notifyBtn.disabled = true;
+        els.notifyBtn.classList.add('is-on');
+        els.notifyBtn.textContent = 'Уведомления включены';
+        els.notifyHint.textContent = 'Push включён: уведомление придёт даже при выключенном экране.';
+      } else {
+        els.notifyBtn.disabled = false;
+        els.notifyBtn.classList.remove('is-on');
+        els.notifyBtn.textContent = 'Настроить push';
+        els.notifyHint.textContent = pushError || 'Push не подключён. Нажмите, чтобы настроить.';
+      }
     } else if (Notification.permission === 'denied') {
       els.notifyBtn.classList.remove('is-on');
       els.notifyBtn.textContent = 'Уведомления запрещены';
@@ -401,10 +409,11 @@
 
   function requestNotifications() {
     if (!('Notification' in window)) return;
-    Notification.requestPermission().then(function () {
-      updateNotifyUI();
-      if (Notification.permission === 'granted') {
-        initPush();
+    Notification.requestPermission().then(function (perm) {
+      if (perm === 'granted') {
+        initPush().then(updateNotifyUI);
+      } else {
+        updateNotifyUI();
       }
     });
   }
@@ -415,6 +424,7 @@
 
   var PUSH_API = '/timer-push/';
   var pushReady = false;
+  var pushError = '';
   var pushInitPromise = null;
 
   function urlBase64ToUint8Array(base64String) {
@@ -463,10 +473,15 @@
       .then(function (r) {
         if (!r.ok) throw new Error('subscribe failed');
         pushReady = true;
+        pushError = '';
         return true;
       })
       .catch(function (err) {
         if (window.console) console.warn('Push init failed:', err);
+        pushReady = false;
+        pushError = (err && err.name === 'NotSupportedError')
+          ? 'Push недоступен в этом браузере/вкладке.'
+          : 'Не удалось подключить push (' + (err && err.message ? err.message : 'ошибка') + ').';
         return false;
       });
   }
@@ -757,7 +772,7 @@
     window.addEventListener('load', function () {
       navigator.serviceWorker.register('sw.js').then(function () {
         if ('Notification' in window && Notification.permission === 'granted') {
-          initPush();
+          initPush().then(updateNotifyUI);
         }
       }).catch(function (err) {
         if (window.console) console.warn('SW registration failed:', err);
